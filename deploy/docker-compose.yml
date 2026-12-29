@@ -1,0 +1,32 @@
+# Production setup. The deploy job copies this to ~/hit-counter on the VM.
+services:
+  api:
+    image: ${DOCKERHUB_USERNAME:?}/hit-counter:latest
+    ports:
+      - "8080:8080"
+    environment:
+      DATABASE_URL: postgres://hits:${POSTGRES_PASSWORD:?}@db:5432/hits?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Not published to the host: only the api container can reach it.
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hits
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: hits
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h forces TCP, which is only up once first-time init has finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U hits -d hits"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+volumes:
+  db-data:

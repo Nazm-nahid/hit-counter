@@ -60,25 +60,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Pull and restart on the VM
+      - uses: actions/checkout@v7
+
+      - name: Deploy to the VM
         env:
           VM_HOST: ${{ vars.VM_HOST }}
           VM_USER: ${{ vars.VM_USER }}
           VM_HOST_KEY: ${{ vars.VM_HOST_KEY }}
           VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           install -m 700 -d ~/.ssh
           (umask 077; printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key)
           printf '%s %s\n' "$VM_HOST" "$VM_HOST_KEY" > ~/.ssh/known_hosts
 
-          # The last command waits for the app to answer. It requests / (a 404)
-          # because calling /hits would add to the counter.
-          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
-            "$VM_USER@$VM_HOST" '
-              set -e
-              cd ~/hit-counter
-              sudo docker compose pull api
-              sudo docker compose up -d
-              curl -sS -o /dev/null --retry 15 --retry-delay 2 --retry-all-errors http://localhost:8080/
-            '
+          opts=(-i ~/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes
+                -o StrictHostKeyChecking=yes -o ConnectTimeout=15)
+          vm="$VM_USER@$VM_HOST"
+
+          ssh "${opts[@]}" "$vm" 'mkdir -p ~/hit-counter'
+          scp "${opts[@]}" deploy/docker-compose.yml deploy/deploy.sh "$vm:hit-counter/"
+          # shellcheck disable=SC2029 # the username is meant to expand here
+          printf '%s' "$DOCKERHUB_TOKEN" |
+            ssh "${opts[@]}" "$vm" "bash ~/hit-counter/deploy.sh '$DOCKERHUB_USERNAME'"
