@@ -52,3 +52,33 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Runs on main only, and is skipped until the VM_HOST variable is set.
+  deploy:
+    needs: docker
+    if: github.ref == 'refs/heads/main' && vars.VM_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Pull and restart on the VM
+        env:
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_USER: ${{ vars.VM_USER }}
+          VM_HOST_KEY: ${{ vars.VM_HOST_KEY }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key)
+          printf '%s %s\n' "$VM_HOST" "$VM_HOST_KEY" > ~/.ssh/known_hosts
+
+          # The last command waits for the app to answer. It requests / (a 404)
+          # because calling /hits would add to the counter.
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
+            "$VM_USER@$VM_HOST" '
+              set -e
+              cd ~/hit-counter
+              sudo docker compose pull api
+              sudo docker compose up -d
+              curl -sS -o /dev/null --retry 15 --retry-delay 2 --retry-all-errors http://localhost:8080/
+            '
