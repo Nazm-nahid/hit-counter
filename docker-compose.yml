@@ -1,0 +1,31 @@
+services:
+  api:
+    build: .
+    ports:
+      - "${API_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hits}:${POSTGRES_PASSWORD:-hits}@db:5432/${POSTGRES_DB:-hits}?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Not published to the host: only the api container can reach it.
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hits}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hits}
+      POSTGRES_DB: ${POSTGRES_DB:-hits}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h forces TCP, which is only up once first-time init has finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+volumes:
+  db-data:
